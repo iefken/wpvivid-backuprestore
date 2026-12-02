@@ -96,6 +96,10 @@ class WPvivid_Backup_Task
             $exclude_regex[]='#^'.preg_quote($this->transfer_path(get_theme_root()), '/').'#';
         }
 
+        foreach (WPvivid_Setting::get_sqlite_object_cache_files() as $file)
+        {
+            $exclude_regex[] = '#^'.preg_quote($this->transfer_path($file), '#').'$#D';
+        }
         return $exclude_regex;
     }
 

@@ -98,6 +98,11 @@ class WPvivid_Snapshot_Ex
 
     public function add_toolbar_items($wp_admin_bar)
     {
+        if (!current_user_can('administrator'))
+        {
+            return;
+        }
+
         $wp_admin_bar->add_menu(array(
             'id' => 'wpvivid_snapshot_admin_menu',
             'title' => '<span class="dashicons-camera-alt ab-icon"></span>'.'Quick Snapshot',
@@ -238,6 +243,11 @@ class WPvivid_Snapshot_Ex
 
     public function quick_snapshot()
     {
+        if (!current_user_can('administrator'))
+        {
+            return;
+        }
+
         if(apply_filters('wpvivid_added_quick_snapshot',false))
         {
             return;

@@ -619,6 +619,7 @@ class WPvivid_Restore_2
             {
                 $ret['result']='failed';
                 $ret['error']='restore task has error';
+                $this->_disable_maintenance_mode();
                 echo wp_json_encode($ret);
                 $this->end_shutdown_function=true;
                 die();
@@ -631,7 +632,6 @@ class WPvivid_Restore_2
 
             $ret=$this->_do_restore();
 
-            $this->_disable_maintenance_mode();
             echo wp_json_encode($ret);
         }
         catch (Exception $error)
@@ -639,8 +639,6 @@ class WPvivid_Restore_2
             $restore_task=get_option('wpvivid_restore_task',array());
             $message = 'An exception has occurred. class: '.get_class($error).';msg: '.$error->getMessage().';code: '.$error->getCode().';line: '.$error->getLine().';in_file: '.$error->getFile().';';
             error_log($message);
-
-            $this->_disable_maintenance_mode();
 
             $ret['result']='failed';
             $ret['error']=$message;
@@ -822,10 +820,24 @@ class WPvivid_Restore_2
     {
         //enable maintenance mode by create the .maintenance file.
         //If your wordpress version is greater than 4.6, use the enable_maintenance_mode filter to make our ajax request pass
-        $this->init_filesystem();
+        if (!$this->init_filesystem())
+        {
+            throw new Exception('Unable to initialize the filesystem for restore maintenance mode.');
+        }
         global $wp_filesystem;
         $file = $wp_filesystem->abspath() . '.maintenance';
-        $maintenance_string = '<?php $upgrading = ' . (time()+1200) . ';';
+        if ($wp_filesystem->exists($file))
+        {
+            $contents = (string) $wp_filesystem->get_contents($file);
+            // Do not replace another operation's active maintenance file.
+            if (strpos($contents, 'WPvivid Free restore maintenance') === false
+                && (!preg_match('/\$upgrading\s*=\s*(\d+)/', $contents, $matches)
+                    || time() - (int) $matches[1] < 600))
+            {
+                throw new Exception('Another maintenance operation is active. Please retry the restore after it finishes.');
+            }
+        }
+        $maintenance_string = '<?php /* WPvivid Free restore maintenance */ $upgrading = ' . (time() + 1200) . ';';
         $maintenance_string.='global $wp_version;';
         $maintenance_string.='$version_check=version_compare($wp_version,4.6,\'>\' );';
         $maintenance_string.='if($version_check)';
@@ -852,22 +864,30 @@ class WPvivid_Restore_2
         $maintenance_string.='return 1;';
         $maintenance_string.='}';
         $maintenance_string.='}';
-        if ($wp_filesystem->exists( $file ) )
+        // Prepare the complete file before replacing the previous heartbeat.
+        $temporary = $file . '.wpvivid-' . uniqid('', true) . '.tmp';
+        if (!$wp_filesystem->put_contents($temporary, $maintenance_string, FS_CHMOD_FILE)
+            || !$wp_filesystem->move($temporary, $file, true))
         {
-            $wp_filesystem->delete($file);
+            $wp_filesystem->delete($temporary);
+            throw new Exception('Unable to write the restore maintenance file.');
         }
-        $wp_filesystem->put_contents($file, $maintenance_string, FS_CHMOD_FILE);
     }
 
     public function _disable_maintenance_mode()
     {
-        $this->init_filesystem();
+        if (!$this->init_filesystem())
+        {
+            return false;
+        }
         global $wp_filesystem;
         $file = $wp_filesystem->abspath() . '.maintenance';
-        if ($wp_filesystem->exists( $file ))
+        if ($wp_filesystem->exists($file)
+            && strpos((string) $wp_filesystem->get_contents($file), 'WPvivid Free restore maintenance') !== false)
         {
-            $wp_filesystem->delete($file);
+            return $wp_filesystem->delete($file);
         }
+        return true;
     }
 
     public function init_filesystem()
@@ -1292,7 +1312,7 @@ class WPvivid_Restore_2
 
         echo '<p style="font-size:1.5em;"><span>The restoration has been successfully completed.</span></p>';
 
-        $this->_disable_maintenance_mode();
+        $this->_enable_maintenance_mode();
         $this->write_litespeed_rule(false);
 
         if(file_exists(WPMU_PLUGIN_DIR.'/a-wpvivid-restore-mu-plugin-check.php'))
@@ -1438,6 +1458,7 @@ class WPvivid_Restore_2
         delete_option('wpvivid_restore_task');
 
         wp_cache_flush();
+        $this->_disable_maintenance_mode();
         die();
     }
 
@@ -1527,7 +1548,7 @@ class WPvivid_Restore_2
 
         //echo '<p style="font-size:1.5em;"><span>Please adjust the advanced settings before restoring and retry.</span></p>';
 
-        $this->_disable_maintenance_mode();
+        $this->_enable_maintenance_mode();
         $this->write_litespeed_rule(false);
         if(file_exists(WPMU_PLUGIN_DIR.'/a-wpvivid-restore-mu-plugin-check.php'))
         {
@@ -1590,6 +1611,7 @@ class WPvivid_Restore_2
 
         delete_option('wpvivid_restore_task');
         wp_cache_flush();
+        $this->_disable_maintenance_mode();
 
         die();
     }

@@ -369,6 +369,11 @@ class WPvivid_Setting
             $dir = self::set_default_local_option();
         }
 
+        if ($dir['path'] === '')
+        {
+            $dir['path'] = WPVIVID_DEFAULT_BACKUP_DIR;
+        }
+
         $path = self::validate_child_directory(
             WP_CONTENT_DIR,
             $dir['path']
@@ -478,6 +483,82 @@ class WPvivid_Setting
     {
         $default = array();
         return $options = get_option('wpvivid_task_list', $default);
+    }
+
+    public static function get_sqlite_object_cache_files()
+    {
+        static $files = null;
+        if ($files !== null)
+        {
+            return $files;
+        }
+
+        $files = array();
+        global $wp_object_cache;
+        if (is_object($wp_object_cache) && is_callable(array($wp_object_cache, 'sqlite_files')))
+        {
+            foreach ($wp_object_cache->sqlite_files() as $file)
+            {
+                $main = preg_replace('/-(?:wal|shm|wal2)$/', '', wp_normalize_path($file));
+                foreach (array('', '-wal', '-shm', '-wal2') as $suffix)
+                {
+                    $files[] = $main.$suffix;
+                }
+            }
+        }
+
+        // Include existing default cache files left by a different salt or serializer.
+        foreach ((array) @scandir(WP_CONTENT_DIR) as $name)
+        {
+            if (preg_match('/^\.ht\.object-cache(?:\.[-_A-Za-z0-9]+)?\.sqlite(?:-(?:wal|shm|wal2))?$/D', $name))
+            {
+                $main = preg_replace('/-(?:wal|shm|wal2)$/', '', $name);
+                foreach (array('', '-wal', '-shm', '-wal2') as $suffix)
+                {
+                    $files[] = wp_normalize_path(WP_CONTENT_DIR.'/'.$main.$suffix);
+                }
+            }
+        }
+
+        $bases = array(WP_CONTENT_DIR.'/.ht.object-cache.sqlite');
+        if (defined('WP_SQLITE_OBJECT_CACHE_DB_FILE'))
+        {
+            $bases[] = (string) WP_SQLITE_OBJECT_CACHE_DB_FILE;
+        }
+        $salt = defined('WP_CACHE_KEY_SALT') ? preg_replace('/[^-_A-Za-z0-9]/', '_', (string) WP_CACHE_KEY_SALT) : '';
+        foreach (array_unique($bases) as $base)
+        {
+            $names = array($base);
+            foreach (array_unique(array('', '-a', $salt, $salt.'-a')) as $variant)
+            {
+                if ($variant !== '')
+                {
+                    $stem = substr($base, -7) === '.sqlite' ? substr($base, 0, -7) : $base;
+                    $names[] = $stem.'.'.$variant.'.sqlite';
+                }
+            }
+            foreach (array_unique($names) as $name)
+            {
+                foreach (array('', '-wal', '-shm', '-wal2') as $suffix)
+                {
+                    $files[] = wp_normalize_path($name.$suffix);
+                }
+            }
+        }
+        $files = array_values(array_unique($files));
+        return $files;
+    }
+
+    public static function is_sqlite_object_cache_file($file)
+    {
+        $file = wp_normalize_path($file);
+        // Old backups may contain default cache filenames with a different salt.
+        if (dirname($file) === rtrim(wp_normalize_path(WP_CONTENT_DIR), '/')
+            && preg_match('/^\.ht\.object-cache(?:\.[-_A-Za-z0-9]+)?\.sqlite(?:-(?:wal|shm|wal2))?$/D', basename($file)))
+        {
+            return true;
+        }
+        return in_array($file, self::get_sqlite_object_cache_files(), true);
     }
 
     public static function clean_task_list_cache()

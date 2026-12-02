@@ -1355,15 +1355,18 @@ class WPvivid
 
         if($zip_method=='ziparchive')
         {
-            $general_setting=WPvivid_Setting::get_setting(true, "");
-            $backup_folder = $general_setting['options']['wpvivid_local_setting']['path'];
+            $backup_folder = WPvivid_Setting::get_backupdir();
             $backup_path=WP_CONTENT_DIR.DIRECTORY_SEPARATOR.$backup_folder.DIRECTORY_SEPARATOR;
             $file_path=$backup_path.$file_name;
 
             $zip_object=new ZipArchive();
-            $zip_object->open($file_path);
+            if ($zip_object->open($file_path) !== true)
+            {
+                return false;
+            }
 
             $json=$zip_object->getFromName('wpvivid_package_info.json');
+            $zip_object->close();
             if($json !== false)
             {
                 $json = json_decode($json, 1);
@@ -1387,8 +1390,7 @@ class WPvivid
                 include_once WPVIVID_PLUGIN_DIR . '/includes/class-wpvivid-zipclass.php';
             $zip=new WPvivid_ZipClass();
 
-            $general_setting=WPvivid_Setting::get_setting(true, "");
-            $backup_folder = $general_setting['options']['wpvivid_local_setting']['path'];
+            $backup_folder = WPvivid_Setting::get_backupdir();
             $backup_path=WP_CONTENT_DIR.DIRECTORY_SEPARATOR.$backup_folder.DIRECTORY_SEPARATOR;
             $file_path=$backup_path.$file_name;
 
@@ -2512,6 +2514,11 @@ class WPvivid
         }
     }
     public function flush($txt, $from_mainwp=false) {
+        if (defined('WP_CLI') && WP_CLI)
+        {
+            return;
+        }
+
         if(!$from_mainwp) {
             $ret['result'] = 'success';
             $ret['task_id'] = $txt;
@@ -5692,7 +5699,11 @@ class WPvivid
             WP_CONTENT_DIR,
             $new_name
         );
-        $old_name = $options['options']['wpvivid_local_setting']['path'];
+        $old_name = isset($options['options']['wpvivid_local_setting']['path']) ? $options['options']['wpvivid_local_setting']['path'] : WPVIVID_DEFAULT_BACKUP_DIR;
+        if ($old_name === '')
+        {
+            $old_name = WPVIVID_DEFAULT_BACKUP_DIR;
+        }
         if ($old_name !== $new_name)
         {
             $old_path = WPvivid_Setting::validate_child_directory(

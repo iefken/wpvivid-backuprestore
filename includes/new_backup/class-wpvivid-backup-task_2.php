@@ -398,6 +398,10 @@ class WPvivid_Backup_Task_2
             $exclude_regex[]='#^'.preg_quote($this -> transfer_path(WP_CONTENT_DIR).'/'.WPVIVID_UPLOADS_ISO_DIR, '/').'#';
         }
 
+        foreach (WPvivid_Setting::get_sqlite_object_cache_files() as $file)
+        {
+            $exclude_regex[] = '#^'.preg_quote($this->transfer_path($file), '#').'$#D';
+        }
         return $exclude_regex;
     }
 
@@ -611,7 +615,7 @@ class WPvivid_Backup_Task_2
 
     public function update_task()
     {
-        wp_cache_flush();
+        WPvivid_Setting::clean_task_list_cache();
         $default = array();
         $tasks = get_option('wpvivid_task_list', $default);
         if(array_key_exists ($this->task_id, $tasks))
@@ -2911,9 +2915,9 @@ class WPvivid_Backup_Task_2
             {
                 wp_unschedule_event($timestamp,'wpvivid_task_monitor_event_2',array($this->task_id));
             }
-            wp_cache_flush();
+            WPvivid_Setting::clean_task_list_cache();
             WPvivid_taskmanager::delete_task($this->task_id);
-            wp_cache_flush();
+            WPvivid_Setting::clean_task_list_cache();
 
             $this->wpvivid_check_clear_litespeed_rule();
 
